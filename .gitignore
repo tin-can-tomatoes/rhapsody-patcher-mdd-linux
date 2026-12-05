@@ -1,0 +1,29 @@
+# Meson build directories
+/build/
+/build-*/
+
+# Outputs of a manual build
+*.o
+/rhap-mdd-patch
+
+# Apple's BootX header, if extracted here by mistake: never commit
+/bootx/
+BootX-header.orig
+bootx_orig.h
+bootx_additions.h
+
+# make-mdd-installer.py outputs, if made inside the tree
+*.toast
+*.partial
+*-backups/
+
+# rhap-mdd-patch backups, if run inside the tree
+BootX header backup
+BootX header previous
+ATYRage_ndrv backup
+
+__pycache__/
+*.pyc
+
+# created by Meson when it configures subprojects
+/subprojects/.wraplock

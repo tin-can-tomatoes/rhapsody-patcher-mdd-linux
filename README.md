@@ -1,0 +1,249 @@
+# rhapsody-patcher-mdd-linux
+
+Linux tools for running Rhapsody 5.6 (Mac OS X Server 1.2v3) on a Power Mac G4
+MDD (PowerMac3,6):
+
+- **`rhap-mdd-patch`**: applies or removes the MDD patches on a disk that
+  holds an installed Rhapsody 1.2v3 system, on an image of such a disk, or on
+  a copy of the 1.2v3 installer CD image. It is the command-line counterpart
+  of the Mac OS 9 app in
+  [rhapsody-patcher-mdd-macos9](https://github.com/tin-can-tomatoes/rhapsody-patcher-mdd-macos9),
+  and both are built from the same patch logic,
+  [rhapsody-patcher-common](https://github.com/tin-can-tomatoes/rhapsody-patcher-common)
+  (in `common/`).
+- **`installer/make-mdd-installer.py`**: turns the Mac OS X Server 1.2v3
+  installer CD image and a Mac OS 9.2.2 disk image into one CD image to burn.
+  An MDD can start that disc's Mac OS (hold C), run "Install Mac OS X Server",
+  and end up with an installed system that already carries the patches.
+  `installer/rhap_inst_partition.py` marks the install target partition from
+  Linux instead of from the Mac OS installer app.
+
+Version 0.8 (0.7 is superseded: its boot loader header caused a restart loop
+on installations not configured as a server; see "Releases" below). The sound driver and other drivers for Rhapsody on the MDD are in
+[rhapsody-drivers-mdd](https://github.com/tin-can-tomatoes/rhapsody-drivers-mdd).
+
+## The patches
+
+| Name | What it changes |
+|---|---|
+| `clock` | 5 instruction words in `/mach_kernel`: stops the CPU speed measurement overflowing above about 1.07 GHz, which otherwise makes the kernel timer run far too slowly |
+| `bootx` | BootX's Open Firmware script header (v4): adds `PowerMac3,6` to its `<COMPATIBLE>` list and, on that model only, sets the Sawtooth identity, deletes the display cards' `Sime` property and opens the Ethernet port. It does not touch `boot-args`. A disk carrying the earlier v2 or v3 header is updated to v4 |
+| `booterimg` | the same header inside the installer CD's `/System/Installation/CDIS/HFS_Booter.img`, which the installer copies to the new disk (installer CD only) |
+| `rage` | replaces `ATYRage_ndrv` with the `ATY,Rage128y` driver from your own "ATI Driver Update" 2.4.4, with the standard 1920x1080 timing, a raised version byte and a start-up change meant to keep the saved resolution |
+| `mode1080` | 2 data words in the kernel's monitor timing table: 512x384 60 Hz becomes 1920x1080 60 Hz |
+| `nvram` | 1 instruction word in `/mach_kernel`: `ppc_init` locates the NVRAM partitions early, aimed at the saved screen resolution not being restored after a restart |
+
+Details, the header versions and the safety checks are in
+`common/README.md`.
+
+## Quick start 1: patch an installed disk or an image
+
+Attach the Rhapsody disk to a Linux machine (or use an image of it). Keep a
+copy of the disk first: this is a raw disk writer.
+
+```sh
+lsblk                                     # find the disk, e.g. /dev/sdX
+rhap-mdd-patch /dev/sdX status            # read-only
+sudo rhap-mdd-patch /dev/sdX apply clock bootx nvram mode1080
+sudo rhap-mdd-patch /dev/sdX apply rage "ATI Driver Update"
+sudo rhap-mdd-patch /dev/sdX undo nvram
+```
+
+`rhap-mdd-patch` finds the targets by the same rules as the Mac app and refuses
+anything it does not recognise; before writing, every patch named on the
+command line must be in a recognised state, or nothing is written. The disk
+is opened for writing only for `apply` and `undo`, and the first 64 sectors
+(the partition map) are never written.
+
+Backups of originals (`BootX header backup`, `ATYRage_ndrv backup`) and
+`BootX header previous` (the v2 or v3 header, saved before it is updated to
+v4) are kept
+in the current directory; `undo` needs them there, so run it from the same
+directory and keep those files. `status` also prints which boot loader header
+the disk carries (Apple's original, v4, v3, v2 or v1). Without
+`BootX header backup`, `undo bootx` on a v4 disk puts back the header in
+`BootX header previous` and says which version it is.
+`rhap-mdd-patch DISK md5 /path` prints the MD5 of a file on the Rhapsody
+volume (a check of the reader).
+
+`"ATI Driver Update"` is the data fork of ATI's extension, version 2.4.4,
+3010576 bytes (`System Folder:Extensions:ATI Driver Update` on Mac OS 9). On a
+Linux machine you can take it from a mounted HFS volume or from the OS 9
+image the installer script uses.
+
+### The installer CD image
+
+The same tool patches a copy of the Mac OS X Server 1.2 installer CD image
+(`Mac OS X Server 1.2, MOSX_Booter.toast`; it carries the same kernel and
+BootX as the installed 1.2v3 system):
+
+```sh
+cp "Mac OS X Server 1.2, MOSX_Booter.toast" patched.toast
+rhap-mdd-patch patched.toast apply bootx booterimg clock nvram   # optionally mode1080
+```
+
+Only sectors inside existing files change (44 sectors with `mode1080`); the
+image keeps its size. `bootx` patches the BootX the CD itself boots from;
+`booterimg` patches the BootX inside the booter image the installer copies to
+the new disk; and the installer copies the CD's own `/mach_kernel`. A disk
+installed from a disc patched this way should therefore start out with the
+patched BootX and kernel; this was read from the installer's scripts and then
+seen in an emulated installation (see below). `rage` can be applied to the CD
+too (it carries Apple's original `ATYRage_ndrv`, which the installer also
+copies). Quick start 2 does all of this and more in one step.
+
+## Quick start 2: build an MDD installer disc image
+
+```sh
+python3 installer/make-mdd-installer.py \
+    'Mac OS X Server 1.2, MOSX_Booter.toast' OS9General_0.dmg MOSXS-1.2v3-MDD.toast
+```
+
+The script only reads its inputs, builds `rhap-mdd-patch` from this
+repository (or uses `--patch-tool PATH`), replaces the disc's Mac OS 9.0.4
+System Folder with a trimmed Mac OS 9.2.2 System Folder from the OS 9 image,
+widens the installer's model list, and applies `bootx booterimg clock nvram
+mode1080 rage`. It writes `MOSXS-1.2v3-MDD.toast` only if every step and every
+check succeeded, and puts the patch tool's backups in
+`MOSXS-1.2v3-MDD.toast-backups/`. Burn the image as one data track on a 700 MB
+CD-R. Needs Python 3.8 or later (standard library only) and a C compiler (or
+`--patch-tool`). Options, checks, the System Folder's contents, burning and
+the steps on the MDD are described in `installer/README.md`.
+
+## Building
+
+`common/` is a git submodule. After cloning:
+
+```sh
+git submodule update --init
+```
+
+With Meson (`sudo pacman -S meson ninja gcc` on Arch Linux):
+
+```sh
+meson setup build
+meson compile -C build          # builds build/rhap-mdd-patch
+```
+
+Meson reaches `common/` through the symbolic link `subprojects/common`.
+Without Meson:
+
+```sh
+python3 common/tools/gen-bootx-data.py additions common/src/bootx-additions.fs bootx_additions.h
+cc -O2 -D_FILE_OFFSET_BITS=64 -Wall -Wno-pointer-sign -Icommon/src -I. -o rhap-mdd-patch \
+   src/rhap-mdd-patch.c common/src/core.c common/src/rhapdisk.c common/src/md5.c
+```
+
+Both build without Apple's original BootX header, which is why undo of the
+boot loader patch needs `BootX header backup`. Building it in is possible
+(`-Dcommon:bootx_source=...`, see `common/README.md`), but such a binary
+contains Apple's text and must not be published.
+
+A prebuilt `rhap-mdd-patch` for x86-64 Linux is attached to the release (see
+its notes for the glibc it needs).
+
+## Tested inputs and output
+
+These are the files the tests used. Other copies of the same products may well
+work, because the script and the patch tool check what they need at run time;
+the checksums let you tell whether your inputs are byte-for-byte the tested
+ones.
+
+| File | Bytes | MD5 | SHA-256 |
+|---|---|---|---|
+| `Mac OS X Server 1.2, MOSX_Booter.toast` (installer CD) | 681924608 | b6c0ae63f69bfc5b7cab20522221f973 | 91644c8cda502cae15a4fd3f7ded82184c417eeabf6153e3c62c774f80c26ea3 |
+| `OS9General_0.dmg` (Mac OS 9.2.2) | 501675559 | 3fd4ed551828c1cf4fe61c71d6e44932 | 878a0c23865c6cb83ce8989fde18b8d376fd6250a85f33476dc59393a759b4f7 |
+| `ATI Driver Update` (data fork, used; taken from `OS9General_0.dmg`) | 3010576 | 36017f16d9b24875b3e1c58b6bc6686d | 8cc622c44d476d7b9b9f5fa58227aab2f5ec13ffa45a7d8ff868c7dce2fa11ea |
+| `ati_os9_radeon_update.sit` (examined; no ATI Driver Update) | 2006596 | 7d80f907a0d422066ad5a9ecc79273e8 | 49eff6acb89cc958d56beede6abff7a096df2756ebb41d5a861595ffe4507fdb |
+| `radeon_9200_dvi-i.sit` (examined; no ATI Driver Update) | 1573854 | a7ff64e1ef955f7a773d6b0e60f447c5 | d26dbf4ffd55587abcaaa664321f1bfb6640e6a9abf9091c2571b2e6cb6ecd5f |
+| **output** of `make-mdd-installer.py` 0.8 (CD + OS9General, default profile, rage) | 681924608 | efa97c90084cc4f40d844c593eee1b6d | 8483491a98cbde44161a744f45dd1a6a618e1bf1d654ded0f2b542918e1396a0 |
+
+The output checksum is that of release 0.8 of this repository and of
+rhapsody-patcher-common (boot loader header v4, `common/src/bootx-additions.fs`
+MD5 4c1b65223706d526ccddf3f276690742). A change to the patch logic, the Forth
+additions or the files in `installer/` changes the output. Release 0.7 (header
+v3) gave f80283e935a908a843b47a3fa76eb91f; compared byte for byte, the two
+outputs differ only in four 2048-byte sectors: the boot loader header of the
+disc's own BootX and that of the booter image it installs.
+The QEMU installation described below was made with the 0.7 output (header
+v3); the 0.8 output has been built and checked by the script, not installed.
+
+## What was tested
+
+Everything in this repository has been tested on Linux and in QEMU only.
+
+- `rhap-mdd-patch`: against image files: an image of a disk with an
+  installed 1.2v3 system (status, apply and undo of every patch, back to the
+  original bytes), and the installer CD image. For 0.8 also: a disk image
+  carrying v3 (written by 0.7) and one carrying v2 updated to v4, with
+  `BootX header previous` saved and put back by `undo` without an original;
+  the same for `bootx` and `booterimg` on the installer CD image; and an
+  image with v4 and the kernel patches booted to the login window in QEMU
+  (`g3beige`, where the MDD-only part of the boot script does not run). The
+  patch logic's own test (in rhapsody-patcher-common) also covers damaged and
+  different disks.
+- `make-mdd-installer.py`: two runs on the inputs above gave byte-identical
+  outputs and backups, and the inputs were unchanged afterwards. In QEMU 8.2
+  (`mac99`), the output starts the Finder from the disc's Mac OS partition,
+  Drive Setup 2.1 initialises a blank disk with "Mac OS Server UFS", and
+  "Install Mac OS X Server" passes the model check, finds and marks the
+  partition, then stops at an NVRAM error (QEMU) and restarts. In QEMU
+  (`g3beige`), the patched Rhapsody side boots and installs; afterwards
+  `rhap-mdd-patch status` on the installed disk showed clock fix, boot
+  loader, Rage 128 driver, kernel 1080p and kernel NVRAM all applied, and the
+  installed system reached Setup Assistant. Negative cases (missing or junk
+  inputs, wrong ATI file, no compiler, and others) exit with an error and
+  leave no output. The full list is in `installer/README.md`.
+
+## Not tested on real hardware
+
+- `rhap-mdd-patch` writing to a physical disk;
+- an MDD's Open Firmware starting the disc's Mac OS partition, and the
+  trimmed System Folder reaching the Finder on an MDD;
+- Drive Setup 2.1 on the MDD's ATA buses;
+- the installer app's NVRAM step on real hardware;
+- the CD's Rhapsody installer running on the MDD;
+- the Rage 128 driver on a real Rage 128 card after a fresh install (QEMU has
+  no Rage 128).
+
+What the patches themselves have been confirmed to do on the owner's MDD,
+applied with the Mac OS 9 app, is listed in the rhapsody-patcher-mdd-macos9
+README.
+
+## Limits
+
+- Only Rhapsody 5.6 / Mac OS X Server 1.2v3 is recognised: Apple's 1.2v3
+  kernel (2983828 bytes, checked by MD5) and BootX header, and the original
+  `ATYRage_ndrv`. Anything else is reported as unrecognised and left alone.
+- The disk must have exactly one `Apple_Rhapsody_UFS` partition and one
+  Rhapsody booter (`Apple_Boot`, or the installer CD's `Apple_HFS` booter),
+  both within the first 128 GB; HFS+ booters are refused.
+- `rage` needs "ATI Driver Update" 2.4.4 exactly (3010576-byte data fork).
+- Undo of `bootx` and `rage` needs the backup files written by `apply`.
+- The installer script expects the 1.2v3 installer CD image and an OS 9 image
+  whose `Mac OS ROM` lists the MDD (`MacRISC`, `MacRISC3` or `PowerMac3,6`).
+
+## Releases
+
+- 0.8: boot loader header v4. The boot script no longer reads or writes Open
+  Firmware's `boot-args`. Rhapsody's own tuning script
+  (`/etc/startup/0200_Tune`) restarts the machine once on the first boot if
+  the server flag `srv=1` needs adding or removing, which is stock
+  behaviour. A disk or disc image carrying v2 or v3 is updated to v4.
+- 0.7: boot loader header v3, which added `srv=1` to `boot-args` at every
+  boot. On an installation not configured as a server this fought
+  `0200_Tune` (which removes the flag and restarts), giving an endless
+  restart loop; this was observed on the owner's MDD. Superseded by 0.8; do
+  not use 0.7.
+
+## Layout
+
+```
+meson.build                 native build of rhap-mdd-patch
+src/rhap-mdd-patch.c        the command-line front end
+common/                     rhapsody-patcher-common (git submodule): the patch logic
+subprojects/common          symbolic link to ../common, for Meson
+installer/                  make-mdd-installer.py and its modules, rhap_inst_partition.py
+```
+
+No licence has been chosen for this code yet.
