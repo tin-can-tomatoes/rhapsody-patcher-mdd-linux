@@ -371,4 +371,7 @@ installer/                  make-mdd-installer.py and its modules, rhap_inst_par
 tools/                      make-release.sh and build-single-file.py: the release files
 ```
 
-No licence has been chosen for this code yet.
+Licensed under the MIT License; see [LICENSE](LICENSE).
+`installer/hfswrite.py` contains the HFS catalog sort-order table from
+[machfs](https://github.com/elliotnunn/machfs) (MIT, copyright (c) 2018 Elliot
+Nunn); its notice is in that file.
