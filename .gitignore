@@ -27,3 +27,4 @@ __pycache__/
 
 # created by Meson when it configures subprojects
 /subprojects/.wraplock
+/release/

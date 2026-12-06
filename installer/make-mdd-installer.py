@@ -19,8 +19,10 @@ The inputs are only read.  The CD image is copied to OUTPUT.partial, everything 
 that copy, and it is renamed to OUTPUT only when every step succeeded.  The patch tool's
 backup files (needed to undo its patches) are put in OUTPUT-backups/.
 
-Needs Python 3.8+ (standard library) and either --patch-tool PATH or a C compiler (cc, gcc
-or clang, or $CC) to build rhap-mdd-patch from the sources in this repository.
+The patch tool used is --patch-tool PATH if given; otherwise a prebuilt bin/rhap-mdd-patch
+(release tarball) or an up-to-date Meson build/rhap-mdd-patch, if it runs on this machine;
+otherwise it is built from the sources here with a C compiler (cc, gcc or clang, or $CC).
+Needs Python 3.8+ (standard library).
 """
 import argparse
 import hashlib
@@ -34,12 +36,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import macvol          # noqa: E402
 import os9_slipstream  # noqa: E402
-import udif            # noqa: E402
-
-ATI_SIZE = 3010576     # the "ATI Driver Update" the rage patch expects (ATI 2.4.4)
-ATI_PATH = ('System Folder', 'Extensions', 'ATI Driver Update')
+from atifile import ATI_SIZE, ati_from_archive, ati_from_os9  # noqa: E402
 RHAP_PATCHES = ['bootx', 'booterimg', 'clock', 'nvram', 'mode1080']
 ROWS = ['clock fix', 'boot loader', 'Rage 128 driver', 'kernel 1080p', 'kernel NVRAM', 'booter image']
 
@@ -75,13 +73,53 @@ def same_file(a, b):
 
 
 # ---------------------------------------------------------------------------------- patch tool
-def build_patch_tool(workdir):
+def tool_sources():
     # The CLI front end is in src/; the patch logic is rhapsody-patcher-common, kept in common/.
     cli = os.path.join(REPO, 'src')
     src = os.path.join(REPO, 'common', 'src')
     tools = os.path.join(REPO, 'common', 'tools')
-    need = [os.path.join(cli, 'rhap-mdd-patch.c'), os.path.join(src, 'core.c'), os.path.join(src, 'rhapdisk.c'),
-            os.path.join(src, 'md5.c'), os.path.join(src, 'bootx-additions.fs'), os.path.join(tools, 'gen-bootx-data.py')]
+    return [os.path.join(cli, 'rhap-mdd-patch.c'), os.path.join(src, 'core.c'), os.path.join(src, 'rhapdisk.c'),
+            os.path.join(src, 'md5.c'), os.path.join(src, 'bootx-additions.fs'), os.path.join(tools, 'gen-bootx-data.py'),
+            os.path.join(src, 'core.h'), os.path.join(src, 'md5.h')]
+
+
+def tool_runs(path):
+    """'' if path is an rhap-mdd-patch that runs on this machine (wrong architecture or C library: it does
+    not), else why not."""
+    try:
+        r = subprocess.run([path, '--version'], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as e:
+        return str(e)
+    if r.returncode or not r.stdout.startswith('rhap-mdd-patch '):
+        return 'exit status %d: %s' % (r.returncode, (r.stderr or r.stdout).strip().splitlines()[:1])
+    return ''
+
+
+def find_prebuilt_tool():
+    """A prebuilt rhap-mdd-patch shipped with these scripts that runs here, or None.  Looked for: bin/ (the
+    release tarball) and build/ (a Meson build, used only if it is newer than every source file)."""
+    newest = max((os.path.getmtime(n) for n in tool_sources() if os.path.isfile(n)), default=0)
+    for path, what in ((os.path.join(REPO, 'bin', 'rhap-mdd-patch'), 'prebuilt'),
+                       (os.path.join(REPO, 'build', 'rhap-mdd-patch'), 'Meson build output')):
+        if not os.path.isfile(path):
+            continue
+        rel = os.path.relpath(path, REPO)
+        if what != 'prebuilt' and os.path.getmtime(path) < newest:
+            say('%s is older than the sources; not using it' % rel)
+            continue
+        why = tool_runs(path)
+        if why:
+            say('%s does not run on this machine (%s); not using it' % (rel, why))
+            continue
+        say('found %s %s, which runs on this machine' % (what, rel))
+        return path
+    return None
+
+
+def build_patch_tool(workdir):
+    need = tool_sources()
+    src = os.path.dirname(need[1])
+    tools = os.path.dirname(need[5])
     for n in need:
         if not os.path.isfile(n):
             raise Fail('cannot build rhap-mdd-patch: %s is missing (if common/ is empty, run\n'
@@ -130,74 +168,6 @@ def parse_status(out):
         if m and m.group(1) in ROWS:
             st[m.group(1)] = m.group(2).strip()
     return st
-
-
-# ---------------------------------------------------------------------------------- ATI file
-def ati_from_os9(os9_path, workdir):
-    """Return (path, note) of the ATI Driver Update data fork from the OS 9 image, or (None, why)."""
-    src = os9_path
-    if udif.is_udif(os9_path):
-        src = os.path.join(workdir, 'source.img')
-        if not os.path.exists(src):
-            say('expanding %s ...' % os9_path)
-            udif.expand(os9_path, src)
-    f = open(src, 'rb')
-    pm = macvol.partition_map(f)
-    offs = [p['start'] * 512 for p in pm if p['type'] == 'Apple_HFS'] if pm else [0]
-    for off in offs:
-        try:
-            v = macvol.open_volume(f, off)
-            root = v.tree()
-        except Exception:
-            continue
-        sf = v.nodes.get(v.blessed)
-        if sf is None:
-            continue
-        n = sf.get(*ATI_PATH[1:])
-        if n is None:
-            return None, 'the OS 9 image\'s System Folder has no Extensions:ATI Driver Update'
-        d = n.read_data()
-        if len(d) != ATI_SIZE:
-            return None, ('the OS 9 image\'s "ATI Driver Update" is %d bytes (version %s); the rage patch needs '
-                          'the %d-byte one (ATI 2.4.4)' % (len(d), macvol.vers_string(n.read_rsrc()), ATI_SIZE))
-        out = os.path.join(workdir, 'ATI Driver Update')
-        with open(out, 'wb') as o:
-            o.write(d)
-        return out, 'taken from the OS 9 image (%s, version %s, md5 %s)' % (
-            ':'.join(ATI_PATH), macvol.vers_string(n.read_rsrc()), hashlib.md5(d).hexdigest())
-    return None, 'no System Folder found in the OS 9 image'
-
-
-def ati_from_archive(path, workdir, depth=0):
-    """Unpack an archive (StuffIt, zip, ...) with unar and look for the exact "ATI Driver Update".
-    Only data forks are extracted; nothing from the archive is run.  Returns (path or None, note)."""
-    unar = shutil.which('unar')
-    if not unar:
-        return None, '%s is not the %d-byte file and "unar" (to unpack archives) is not installed' % (path, ATI_SIZE)
-    dest = tempfile.mkdtemp(prefix='ati-', dir=workdir)
-    r = subprocess.run([unar, '-q', '-no-directory', '-k', 'visible', '-o', dest, path], capture_output=True, text=True)
-    if r.returncode:
-        return None, 'unar could not unpack %s: %s' % (path, (r.stderr or r.stdout).strip())
-    found, others, nested = None, [], []
-    for dp, dn, fn in os.walk(dest):
-        for f in fn:
-            fp = os.path.join(dp, f)
-            if f == 'ATI Driver Update' and os.path.getsize(fp) == ATI_SIZE:
-                found = fp
-            elif 'ATI Driver Update' in f:
-                others.append('%s (%d bytes)' % (f, os.path.getsize(fp)))
-            elif f.lower().endswith(('.sit', '.sitx', '.sea', '.hqx', '.bin', '.zip', '.cpt')):
-                nested.append(fp)
-    if found:
-        return found, 'found in archive %s' % path
-    if depth < 2:
-        for n in nested:
-            fp, note = ati_from_archive(n, workdir, depth + 1)
-            if fp:
-                return fp, note + ' (inside %s)' % path
-    return None, ('archive %s has no %d-byte "ATI Driver Update"%s (installer applications inside an archive, such '
-                  'as ATI\'s Installer VISE updates, are not unpacked)' % (path, ATI_SIZE,
-                  ('; it has ' + ', '.join(others)) if others else ''))
 
 
 # ---------------------------------------------------------------------------------- main
@@ -251,7 +221,7 @@ def main():
 
         # ---- patch tool
         banner('rhap-mdd-patch')
-        tool = os.path.abspath(a.patch_tool) if a.patch_tool else build_patch_tool(workdir)
+        tool = os.path.abspath(a.patch_tool) if a.patch_tool else (find_prebuilt_tool() or build_patch_tool(workdir))
         say('using %s' % tool)
 
         # ---- ATI Driver Update
@@ -275,7 +245,7 @@ def main():
             ati = os.path.abspath(a.ati)
             say('using %s (md5 %s)' % (ati, md5_file(ati)))
         else:
-            ati, note = ati_from_os9(a.os9, workdir)
+            ati, note = ati_from_os9(a.os9, workdir, say)
             if ati is None:
                 raise Fail('cannot apply the rage patch: %s.\n'
                            'On a Mac OS 9 system the file is System Folder:Extensions:"ATI Driver Update"\n'
