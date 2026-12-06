@@ -18,6 +18,8 @@ Options:
 - `--ati FILE`: "ATI Driver Update" for the Rage 128 patch, or an archive that contains it.
   See "Rage 128 driver" below.
 - `--no-rage`: make the image without the Rage 128 driver patch.
+- `--no-os9-rage-timing`: leave the Mac OS 9 "ATI Driver Update" on the disc as ATI shipped it
+  (ATI's own 1920x1080 timing). See "Mac OS 9 1920x1080 timing" below.
 - `--patch-tool PATH`: use this `rhap-mdd-patch`. Without it the script uses `bin/rhap-mdd-patch`
   (the release tarball) or `build/rhap-mdd-patch` (a Meson build newer than the sources), if
   that copy runs on this machine (it runs it with `--version` to find out); otherwise it builds
@@ -37,6 +39,7 @@ archive.
 | Part | Change | Done by |
 |---|---|---|
 | Partition 8 (Mac OS) | Its Mac OS 9.0.4 System Folder is replaced by a trimmed Mac OS 9.2.2 System Folder from the OS 9 image (`Mac OS ROM` 10.2.1, `<COMPATIBLE>MacRISC`). Drive Setup 2.1 is added as `Utilities:Drive Setup 2.1`. The installer's supported-model list gets PowerMac3,4/3,5/3,6. | `os9_slipstream.py` |
+| Partition 8 (Mac OS) | `System Folder:Extensions:ATI Driver Update` gets the standard 1920x1080 60 Hz timing in its four Rage 128 drivers (32 bytes of the data fork, changed in place) | `make-mdd-installer.py` with `atifile.py` |
 | Partition 9 (booter) | Boot loader header patched: `bootx` | `rhap-mdd-patch` |
 | Partition 11 (Rhapsody UFS) | `/mach_kernel`: `clock`, `nvram`, `mode1080`. `ATYRage_ndrv`: `rage`. The booter image the installer copies to the new disk (`/System/Installation/CDIS/HFS_Booter.img`): `booterimg`. | `rhap-mdd-patch` |
 
@@ -57,6 +60,10 @@ patch tool runs in a temporary directory, and its backups (`BootX header backup`
   the blessed folder.
 - Bytes outside partition 8 are unchanged by the slipstream, and partition 8 is unchanged by
   the patch tool.
+- The Mac OS 9 timing step changes only its 32 bytes: afterwards the file's data fork is read
+  back and compared with the expected bytes, its resource fork, Finder info and catalog record
+  (dates included) are compared with their values before, and the rest of partition 8 is
+  checked to be unchanged (MD5).
 - The CD is unpatched before patching. After patching, `rhap-mdd-patch status` shows every
   row "applied".
 - Both inputs still have their original MD5 at the end.
@@ -114,6 +121,37 @@ writing anything. The single file runs it as `rhapsody-mdd-patcher get-ati`.
   Xtender 1.2, ATI Extension 2.9.0, ATI Graphics Accelerator 5.7.0, and so on). There is no
   "ATI Driver Update".
 
+## Mac OS 9 1920x1080 timing ("ATI Driver Update" on the disc)
+
+The slipstreamed System Folder carries the OS 9 image's own "ATI Driver Update" 2.4.4. As ATI
+shipped it, its 1920x1080 60 Hz mode on Rage 128 cards uses ATI's own timing (2368-pixel line,
+159.84 MHz pixel clock) instead of the standard one that current monitors expect (2200-pixel
+line, 148.50 MHz). The wrapper therefore changes that timing entry in the copy on the disc, the
+same change that the Mac OS 9 app in
+[macos9-rage-patch](https://github.com/tin-can-tomatoes/macos9-rage-patch) makes: 8 bytes in each
+of the four Rage 128 drivers in the file that carry the entry (`ATY,Rage128y`, `ATY,Rage128s`,
+`ATY,Rage128Ps`, `ATY,Rage128Pd`), 32 bytes in all. The offsets and values are the ones in that
+repository's `src/atitiming.c`. The Rhapsody-side `rage` patch uses the same 8 values for the one
+driver it installs.
+
+- The file is located the way the slipstream puts it: the Extensions folder of the blessed System
+  Folder on partition 8 (`System Folder:Extensions:ATI Driver Update` with the CD and the default
+  profile). Its data fork is changed in place on the output image. Its size, resource fork,
+  Finder info and catalog record, including the dates, are not touched. The dates stay those of
+  the OS 9 image's copy, as the slipstream copies them.
+- Before anything is written, the data fork must be 3,010,576 bytes, every one of the 32 bytes
+  must hold ATI's value or the standard value, and the data fork with ATI's values in place must
+  have the MD5 of ATI's 2.4.4 file (`36017f16…`). Drivers that already have the standard timing
+  are left alone. If the file is missing, another version, or has any byte that is neither, the
+  wrapper says so, leaves the file as it is, and goes on with the rest of the build (this is not
+  an error). One line in the log and one in the summary say what was done.
+- Neither the file's data fork nor its resources carry a checksum (the fragments in the data fork
+  are PEF containers, listed by offset and length in the `cfrg` resource; PEF headers and the
+  `ftag` resource hold no checksum), and the modification date was not changed. This was read
+  from the file's structure; how Mac OS 9 picks up the driver was not traced in its code.
+- `--no-os9-rage-timing` skips the step. The output is then byte-identical to that of 0.9.
+- The timing itself cannot be exercised in QEMU (no Rage 128 there).
+
 ## The System Folder on the disc
 
 The built-in profile (`python3 installer/os9_slipstream.py --cd X --os9 Y --out Z
@@ -127,8 +165,8 @@ The built-in profile (`python3 installer/os9_slipstream.py --cd X --os9 Y --out 
   - Apple CD/DVD Driver;
   - Multiprocessing (Apple CPU Plugins, for dual-CPU MDDs);
   - Apple and System Monitor Plugins;
-  - video: ATI Driver Update 2.4.4 (ATI cards including the Radeon 9000 Pro and Rage 128) and NVIDIA
-    Driver 3.5.2 (GeForce4 MX MDDs);
+  - video: ATI Driver Update 2.4.4 (ATI cards including the Radeon 9000 Pro and Rage 128; with the
+    standard 1920x1080 timing, see above) and NVIDIA Driver 3.5.2 (GeForce4 MX MDDs);
   - USB Device Extension, USB Software Locator and HID Library (USB keyboard and mouse
     beyond the ROM's built-in support);
   - AppleScript, Color Picker, ColorSync, Contextual Menu, Extensions Manager, SOMobjects,
@@ -196,6 +234,20 @@ It needs the disk attached to a Linux machine.
   when it builds from the tarball's sources, and through `rhapsody-mdd-patcher installer`
   (bundled binary, and rebuilt from the bundled sources). From the Git checkout its log is
   the same as 0.8's apart from paths.
+- **0.10 (Linux and QEMU only):** compared byte for byte with the 0.9 output, the new output
+  differs in exactly 32 bytes, the timing bytes of the four drivers inside "ATI Driver Update"
+  on partition 8. The file read back out of the output image equals the result of
+  macos9-rage-patch's `tools/ati1080-patch.pl` run on the original file, followed by the same
+  script with its offsets moved to the other three drivers. Its resource fork, Finder info and
+  dates are those of the 0.9 output. With `--no-os9-rage-timing` the output is byte-identical
+  to the 0.9 output. On copies of the 0.9 output, the step left the image untouched and said
+  why when one timing byte was changed to an unknown value or one byte elsewhere in the data
+  fork was changed (another version), wrote only the remaining drivers when one driver already
+  had the standard timing, and reported "already" on its own output. A whole build with the
+  file left out of the profile, and one with an OS 9 image whose copy had one byte changed,
+  finished with exit status 0 and said that the file was not changed. In QEMU (`mac99`), the
+  new output started Mac OS 9.2.2 from partition 8 and reached the Finder (see the top-level
+  README).
 - **Negative cases:** each exited 1 and left no output:
   - missing CD image;
   - output path equal to either input;
@@ -230,7 +282,7 @@ listed in the repository's top-level README ("Tested inputs and output").
 | File | Purpose |
 |---|---|
 | `make-mdd-installer.py` | The wrapper. |
-| `get-ati-driver-update.py`, `atifile.py` | Extracts "ATI Driver Update" from a Mac OS 9 image or archive; `atifile.py` is the search the wrapper also uses. |
+| `get-ati-driver-update.py`, `atifile.py` | Extracts "ATI Driver Update" from a Mac OS 9 image or archive; `atifile.py` is the search the wrapper also uses, and it holds the Mac OS 9 timing step. |
 | `mdd_patcher.py` | The code of the single-file `rhapsody-mdd-patcher` (also runs as `python3 installer/mdd_patcher.py`). |
 | `os9_slipstream.py` | Replaces the CD's Mac OS System Folder (also usable on its own; `--help`). |
 | `macvol.py`, `hfswrite.py`, `udif.py` | HFS/HFS+ reader, classic HFS writer and `.dmg` expander (standard library only). |

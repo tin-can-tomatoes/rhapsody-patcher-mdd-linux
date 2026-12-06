@@ -9,7 +9,9 @@ What the output gets
   * Mac OS side (partition 8): its Mac OS 9.0.4 System Folder is replaced by a trimmed
     Mac OS 9.2.2 System Folder taken from your OS 9 image (os9_slipstream.py), so an MDD
     can start the disc's Mac OS (hold C) and run "Install Mac OS X Server"; the installer's
-    list of supported models gets PowerMac3,4/3,5/3,6.
+    list of supported models gets PowerMac3,4/3,5/3,6.  The "ATI Driver Update" in that System
+    Folder gets the standard 1920x1080 60 Hz timing in its four Rage 128 drivers (8 bytes each,
+    in place; --no-os9-rage-timing leaves it as ATI shipped it).
   * Rhapsody side, with rhap-mdd-patch: bootx booterimg clock nvram mode1080 rage.
     booterimg patches the booter image the installer copies to the new disk, and the
     installer copies the disc's own /mach_kernel and drivers, so the installed system
@@ -37,7 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import os9_slipstream  # noqa: E402
-from atifile import ATI_SIZE, ati_from_archive, ati_from_os9  # noqa: E402
+from atifile import ATI_SIZE, ati_from_archive, ati_from_os9, os9_timing_on_volume  # noqa: E402
 RHAP_PATCHES = ['bootx', 'booterimg', 'clock', 'nvram', 'mode1080']
 ROWS = ['clock fix', 'boot loader', 'Rage 128 driver', 'kernel 1080p', 'kernel NVRAM', 'booter image']
 
@@ -179,6 +181,8 @@ def main():
     ap.add_argument('--ati', help='"ATI Driver Update" (data fork, %d bytes) for the rage patch; default: '
                                   'taken from the OS 9 image if it has that exact file' % ATI_SIZE)
     ap.add_argument('--no-rage', action='store_true', help='skip the Rage 128 driver patch')
+    ap.add_argument('--no-os9-rage-timing', action='store_true',
+                    help='leave the disc\'s Mac OS 9 "ATI Driver Update" with ATI\'s own 1920x1080 timing')
     ap.add_argument('--patch-tool', help='rhap-mdd-patch program to use (default: build it from this repository)')
     ap.add_argument('--profile', help='System Folder profile file (default: os9_slipstream\'s built-in one)')
     ap.add_argument('--any-rom', action='store_true', help='accept a "Mac OS ROM" file that does not list the MDD')
@@ -273,6 +277,18 @@ def main():
                        'machines (Mac OS ROM 10.2.1, as in OS9General), or --any-rom to go ahead anyway.' % ' '.join(compat))
         say('Mac OS ROM <COMPATIBLE>: %s (accepted for the MDD)' % ' '.join(compat))
 
+        # ---- Mac OS 9 "ATI Driver Update" on the disc: standard 1920x1080 timing (not fatal)
+        banner('Mac OS 9 ATI Driver Update: 1920x1080 timing (partition 8)')
+        if a.no_os9_rage_timing:
+            os9_timing = ('off', 'left with ATI\'s own 1920x1080 timing (--no-os9-rage-timing)')
+        else:
+            try:
+                os9_timing = os9_timing_on_volume(partial, *p8)
+            except ValueError as e:
+                raise Fail('Mac OS 9 ATI timing: %s' % e)
+        say('ATI Driver Update: %s%s' % ('' if os9_timing[0] in ('patched', 'already', 'off') else 'NOT CHANGED: ',
+                                        os9_timing[1]))
+
         def hash_range(path, start, length):
             h = hashlib.md5()
             with open(path, 'rb') as f:
@@ -345,6 +361,8 @@ def main():
         say('Rhapsody: ' + ', '.join('%s: %s' % (r, st.get(r, '?')) for r in ROWS))
         if not ati:
             say('          *** the Rage 128 driver patch was NOT applied (--no-rage) ***')
+        say('Mac OS 9: ATI Driver Update: %s%s' % ('' if os9_timing[0] in ('patched', 'already', 'off') else
+                                                  '*** NOT CHANGED *** ', os9_timing[1]))
         say('backups:  %s  (%s) - keep them: undo needs them' % (backups, ', '.join(saved)))
         say('inputs:   unchanged (md5 checked)')
         say('''

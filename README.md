@@ -25,10 +25,13 @@ MDD (PowerMac3,6):
   `installer/get-ati-driver-update.py` extracts the file the Rage 128 patch
   needs from a Mac OS 9 disk image.
 
-Version 0.9 of these Linux tools. 0.9 changes the command line only (one
-command for all patches, clearer help, the single-file front end, a release
-tarball); the patch logic, rhapsody-patcher-common, and the Mac OS 9 app stay
-at 0.8, and the patches and the installer image are the same as in 0.8. 0.7
+Version 0.10 of these Linux tools. 0.10 adds one step to the installer
+image builder: the Mac OS 9 "ATI Driver Update" on the disc gets the standard
+1920x1080 timing for Rage 128 cards (see Quick start 2), so the output image
+for the tested inputs changes. The patch logic, rhapsody-patcher-common, and
+the Mac OS 9 app stay at 0.8, and the Rhapsody-side patches are the same as in
+0.8 and 0.9. 0.9 changed the command line only (one command for all patches,
+clearer help, the single-file front end, a release tarball). 0.7
 is superseded: its boot loader header caused a restart loop on installations
 not configured as a server; see "Releases" below. The sound driver and other drivers for Rhapsody on the MDD are in
 [rhapsody-drivers-mdd](https://github.com/tin-can-tomatoes/rhapsody-drivers-mdd).
@@ -61,7 +64,7 @@ The release has three files; most people want the first.
   otherwise builds it from the bundled sources with the C compiler (`cc`,
   `gcc`, `clang` or `$CC`). It uses no network. `chmod +x` it and run
   `./rhapsody-mdd-patcher --help`.
-- `rhapsody-patcher-mdd-linux-0.9.tar.gz`: the same tools as separate files:
+- `rhapsody-patcher-mdd-linux-0.10.tar.gz`: the same tools as separate files:
   `bin/rhap-mdd-patch`, `installer/` (the scripts and their README), this
   README, and the sources to rebuild the tool without Git or Meson.
 - `rhap-mdd-patch-linux-x86_64`: the bare command-line tool.
@@ -190,17 +193,30 @@ from `--patch-tool PATH` if given, else from `bin/` (the tarball) or an
 up-to-date Meson `build/` if that copy runs on this machine, else builds it
 from the sources (it prints which), replaces the disc's Mac OS 9.0.4
 System Folder with a trimmed Mac OS 9.2.2 System Folder from the OS 9 image,
-widens the installer's model list, and applies `bootx booterimg clock nvram
-mode1080 rage`. It writes `MOSXS-1.2v3-MDD.toast` only if every step and every
+widens the installer's model list, gives the Mac OS 9 "ATI Driver Update" on
+the disc the standard 1920x1080 timing, and applies `bootx booterimg clock
+nvram mode1080 rage`. It writes `MOSXS-1.2v3-MDD.toast` only if every step and every
 check succeeded, and puts the patch tool's backups in
 `MOSXS-1.2v3-MDD.toast-backups/`. Burn the image as one data track on a 700 MB
 CD-R. Needs Python 3.8 or later (standard library only), and a C compiler
 only if no prebuilt `rhap-mdd-patch` runs on the machine. Options, checks, the System Folder's contents, burning and
 the steps on the MDD are described in `installer/README.md`.
 
+The Mac OS 9 timing step: as ATI shipped it, "ATI Driver Update" 2.4.4 drives
+1920x1080 at 60 Hz on Rage 128 cards with ATI's own timing (2368-pixel line,
+159.84 MHz pixel clock) rather than the standard one (2200-pixel line, 148.50
+MHz). The script changes that timing entry in the copy inside the disc's
+System Folder, as the Mac OS 9 app in
+[macos9-rage-patch](https://github.com/tin-can-tomatoes/macos9-rage-patch)
+does: 8 bytes in each of the file's four Rage 128 drivers, in place, with the
+resource fork, Finder info and dates untouched. It first checks that the file
+is ATI's 2.4.4 and that every byte holds ATI's or the standard value; if not,
+it says so, leaves the file alone and finishes the build. `--no-os9-rage-timing`
+skips the step (the output is then the same as 0.9's).
+
 ## Building
 
-The release tarball (`rhapsody-patcher-mdd-linux-0.9.tar.gz`) needs neither
+The release tarball (`rhapsody-patcher-mdd-linux-0.10.tar.gz`) needs neither
 Git nor Meson. Its `bin/rhap-mdd-patch` is for x86-64 Linux; on another
 architecture or C library, `make-mdd-installer.py` builds its own copy from
 the tarball's sources, or build one by hand from the unpacked directory with
@@ -253,9 +269,16 @@ ones.
 | `ATI Driver Update` (data fork, used; taken from `OS9General_0.dmg`) | 3010576 | 36017f16d9b24875b3e1c58b6bc6686d | 8cc622c44d476d7b9b9f5fa58227aab2f5ec13ffa45a7d8ff868c7dce2fa11ea |
 | `ati_os9_radeon_update.sit` (examined; no ATI Driver Update) | 2006596 | 7d80f907a0d422066ad5a9ecc79273e8 | 49eff6acb89cc958d56beede6abff7a096df2756ebb41d5a861595ffe4507fdb |
 | `radeon_9200_dvi-i.sit` (examined; no ATI Driver Update) | 1573854 | a7ff64e1ef955f7a773d6b0e60f447c5 | d26dbf4ffd55587abcaaa664321f1bfb6640e6a9abf9091c2571b2e6cb6ecd5f |
-| **output** of `make-mdd-installer.py` 0.8 and 0.9 (CD + OS9General, default profile, rage) | 681924608 | efa97c90084cc4f40d844c593eee1b6d | 8483491a98cbde44161a744f45dd1a6a618e1bf1d654ded0f2b542918e1396a0 |
+| **output** of `make-mdd-installer.py` 0.10 (CD + OS9General, default profile, rage, Mac OS 9 timing) | 681924608 | e2f8dff9c760fd630e63259f6dc98eed | 734ac70578e2c646b9a89feab05cf9eafe860810df4115a3a34a1757b8af543c |
+| **output** of `make-mdd-installer.py` 0.8 and 0.9, and of 0.10 with `--no-os9-rage-timing` (CD + OS9General, default profile, rage) | 681924608 | efa97c90084cc4f40d844c593eee1b6d | 8483491a98cbde44161a744f45dd1a6a618e1bf1d654ded0f2b542918e1396a0 |
 
-The output checksum is that of releases 0.8 and 0.9 of this repository
+The 0.10 output differs from the 0.9 output in exactly 32 bytes, all inside
+the data fork of `System Folder:Extensions:ATI Driver Update` on the disc's
+Mac OS partition: the 8 timing bytes of each of its four Rage 128 drivers
+(compared byte for byte). With `--no-os9-rage-timing`, 0.10 gives the 0.9
+image, byte for byte.
+
+The 0.9 checksum is that of releases 0.8 and 0.9 of this repository
 (0.9 gives the same image, also through `rhapsody-mdd-patcher installer`) and
 of release 0.8 of rhapsody-patcher-common (boot loader header v4, `common/src/bootx-additions.fs`
 MD5 4c1b65223706d526ccddf3f276690742). A change to the patch logic, the Forth
@@ -289,7 +312,7 @@ Everything in this repository has been tested on Linux and in QEMU only.
   the installer CD image gives the same bytes and backups as the per-patch
   commands of 0.8.
 - `rhapsody-mdd-patcher` (0.9): from a directory holding only that file,
-  `installer` gave the output checksum below, with the bundled binary and
+  `installer` gave the 0.9 output checksum above, with the bundled binary and
   with the tool rebuilt from the bundled sources; `disk --os9` applied every
   patch to a copy of the installed-disk image and `disk --undo` returned it
   to the original bytes; `status`, `patch`, `get-ati` and `mark-target` (dry
@@ -312,6 +335,21 @@ Everything in this repository has been tested on Linux and in QEMU only.
   installed system reached Setup Assistant. Negative cases (missing or junk
   inputs, wrong ATI file, no compiler, and others) exit with an error and
   leave no output. The full list is in `installer/README.md`.
+- `make-mdd-installer.py` 0.10 (Linux and QEMU): the output has the
+  checksum in the table; the "ATI Driver Update" read back out of it equals
+  the original file patched by macos9-rage-patch's `tools/ati1080-patch.pl`
+  plus the same script with its offsets moved to the other three drivers,
+  and its resource fork, Finder info and dates are unchanged. With
+  `--no-os9-rage-timing` the output is the 0.9 image. A changed timing byte
+  or another version of the file was reported and left alone, and the build
+  finished. The 0.10 single file `rhapsody-mdd-patcher installer`, run from
+  a directory holding only that file, gave the 0.10 checksum, and the 0.9
+  checksum with `--no-os9-rage-timing`. The release tarball's
+  `make-mdd-installer.py` (bundled binary) gave the 0.10 checksum.
+  In QEMU (`mac99`) the new output started Mac OS 9.2.2 from the
+  disc's Mac OS partition, the start-up progress bar ran to the end with a
+  start-up icon shown, and the Finder appeared. QEMU has no Rage 128, so the
+  timing itself was not exercised.
 
 ## Not tested on real hardware
 
@@ -343,6 +381,12 @@ README.
 
 ## Releases
 
+- 0.10: `make-mdd-installer.py` gives the Mac OS 9 "ATI Driver Update" on
+  the disc the standard 1920x1080 timing in its four Rage 128 drivers (32
+  bytes, in place; `--no-os9-rage-timing` to skip, also through
+  `rhapsody-mdd-patcher installer`). The output image for the tested inputs
+  changes (see "Tested inputs and output"). `rhap-mdd-patch` is unchanged
+  apart from its version.
 - 0.9: command line only; the patches and the installer image are as in
   0.8. `apply all` / `undo all`, `--ati FILE`, a `--help` that lists every
   patch and where it applies, `diag-md5` (was `md5`, which still works), the

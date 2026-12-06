@@ -25,7 +25,7 @@
 #include "core.h"
 #include "md5.h"
 
-#define TOOL_VERSION "0.9"          /* keep in step with meson.build */
+#define TOOL_VERSION "0.10"          /* keep in step with meson.build */
 
 /* Exit statuses (documented in --help). */
 enum { EX_DONE = 0, EX_FAIL = 1, EX_CMDLINE = 2, EX_PARTLY = 3 };

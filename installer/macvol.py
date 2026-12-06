@@ -140,7 +140,8 @@ class _VolBase:
         self.nodes = nodes
         return root
 
-    def _fork(self, cnid, ftype, size, first):
+    def _extents(self, cnid, ftype, size, first):
+        """The fork's extents [(start block, block count), ...], overflow extents included."""
         exts = [e for e in first if e[1]]
         have = sum(c for s, c in exts)
         need = (size + self.blksz - 1) // self.blksz
@@ -152,6 +153,21 @@ class _VolBase:
                 if e[1]:
                     exts.append(e)
                     have += e[1]
+        return exts
+
+    def data_fork_offset(self, node, pos):
+        """Byte offset, in the image file, of byte `pos` of node's data fork (for in-place edits)."""
+        if not 0 <= pos < node.data_len:
+            raise ValueError('offset %d outside the data fork (%d bytes)' % (pos, node.data_len))
+        blk, within = divmod(pos, self.blksz)
+        for s, c in self._extents(node.cnid, 0x00, node.data_len, node._dext):
+            if blk < c:
+                return self.off + self.alloc_off + (s + blk) * self.blksz + within
+            blk -= c
+        raise ValueError('offset %d not covered by the extents of cnid %d' % (pos, node.cnid))
+
+    def _fork(self, cnid, ftype, size, first):
+        exts = self._extents(cnid, ftype, size, first)
         out = bytearray()
         for s, c in exts:
             out += self.rd(self.alloc_off + s * self.blksz, c * self.blksz)

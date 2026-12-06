@@ -10,7 +10,8 @@ The two main jobs:
       /dev/sdX.  "disk DISK --undo" takes the patches off again.
   rhapsody-mdd-patcher installer CD_IMAGE OS9_IMAGE OUTPUT
       build an MDD-ready installer CD image to burn, from the 1.2v3 installer CD image
-      and a Mac OS 9.2.2 disk image.
+      and a Mac OS 9.2.2 disk image.  Its options (--no-rage, --no-os9-rage-timing,
+      --ati FILE, ...) are those of make-mdd-installer.py: "installer --help".
 
 Other commands:
 
@@ -44,7 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-VERSION = '0.9'
+VERSION = '0.10'
 PROG = 'rhapsody-mdd-patcher'
 BUNDLE = 'tree/'               # inside the single file: bin/, src/, common/ as in the repository
 
