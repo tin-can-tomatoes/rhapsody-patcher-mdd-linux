@@ -10,19 +10,26 @@ python3 installer/make-mdd-installer.py \
     'Mac OS X Server 1.2, MOSX_Booter.toast' OS9General_0.dmg MOSXS-1.2v3-MDD.toast
 ```
 
+The single-file release runs the same script with the same options as
+`rhapsody-mdd-patcher installer CD_IMAGE OS9_IMAGE OUTPUT`.
+
 Options:
 
 - `--ati FILE`: "ATI Driver Update" for the Rage 128 patch, or an archive that contains it.
   See "Rage 128 driver" below.
 - `--no-rage`: make the image without the Rage 128 driver patch.
-- `--patch-tool PATH`: use an existing `rhap-mdd-patch` instead of building one.
+- `--patch-tool PATH`: use this `rhap-mdd-patch`. Without it the script uses `bin/rhap-mdd-patch`
+  (the release tarball) or `build/rhap-mdd-patch` (a Meson build newer than the sources), if
+  that copy runs on this machine (it runs it with `--version` to find out); otherwise it builds
+  one from the sources. It prints which it used.
 - `--profile FILE`: use your own System Folder profile.
 - `--any-rom`: accept a `Mac OS ROM` file that does not list the MDD.
 - `--force`: replace an existing output and backup folder.
 - `--keep-workdir`: keep the temporary directory for debugging.
 
-Requirements: Python 3.8 or later (standard library only), and either a C compiler (`cc`,
-`gcc`, `clang` or `$CC`) or `--patch-tool`. `unar` is needed only if `--ati` points to an
+Requirements: Python 3.8 or later (standard library only), and a C compiler (`cc`, `gcc`,
+`clang` or `$CC`) unless a prebuilt `rhap-mdd-patch` runs on the machine or `--patch-tool` is
+given. `unar` is needed only if `--ati` points to an
 archive.
 
 ## What the output gets
@@ -37,7 +44,7 @@ The wrapper only reads its inputs. It works on `OUTPUT.partial` and renames it t
 only when every step has succeeded; on failure it exits non-zero and leaves no output. The
 patch tool runs in a temporary directory, and its backups (`BootX header backup`,
 `ATYRage_ndrv backup`) are moved to `OUTPUT-backups/`. Undo needs them: run
-`rhap-mdd-patch IMAGE undo PATCH` from that folder.
+`rhap-mdd-patch IMAGE undo PATCH` (or `undo all`) from that folder.
 
 **What the wrapper checks before it renames the output:**
 
@@ -57,8 +64,8 @@ patch tool runs in a temporary directory, and its backups (`BootX header backup`
 `rhap-mdd-patch` itself checks every file it patches against the expected original. For
 example, it checks that the driver it takes from "ATI Driver Update" is the expected one.
 
-Unless `--patch-tool` is given, the wrapper builds the patch tool from this repository
-without Meson, the way the Meson build makes it: `python3 common/tools/gen-bootx-data.py
+When it has no `--patch-tool` and no prebuilt copy that runs, the wrapper builds the patch
+tool from this repository (or the unpacked release tarball) without Meson, the way the Meson build makes it: `python3 common/tools/gen-bootx-data.py
 additions common/src/bootx-additions.fs bootx_additions.h`, then
 `cc -O2 -D_FILE_OFFSET_BITS=64 -Wall -Wno-pointer-sign -Icommon/src -I. src/rhap-mdd-patch.c
 common/src/core.c common/src/rhapdisk.c common/src/md5.c` (in a temporary directory). It is
@@ -79,6 +86,18 @@ The `rage` patch needs ATI's "ATI Driver Update" 2.4.4, the file whose data fork
 2. Otherwise, the OS 9 image's `System Folder:Extensions:ATI Driver Update`.
    `OS9General_0.dmg` contains exactly the right file (MD5 36017f16…, version 2.4.4).
 3. If neither works, the wrapper stops and explains. Use `--no-rage` to go on without it.
+
+The same search is available on its own, for use with `rhap-mdd-patch DISK apply all --ati
+FILE` on an installed disk:
+
+```sh
+python3 installer/get-ati-driver-update.py OS9General_0.dmg -o "ATI Driver Update"
+```
+
+It takes a Mac OS 9 disk image (`.dmg` or raw), an archive (with `unar`) or the file itself,
+writes only the data fork, and only if it is the 3,010,576-byte version 2.4.4; otherwise it
+says what it found (for example the installer CD's own version 1.5.5) and exits 1 without
+writing anything. The single file runs it as `rhapsody-mdd-patcher get-ati`.
 
 **The two ATI archives checked (neither contains the file):**
 
@@ -206,6 +225,8 @@ listed in the repository's top-level README ("Tested inputs and output").
 | File | Purpose |
 |---|---|
 | `make-mdd-installer.py` | The wrapper. |
+| `get-ati-driver-update.py`, `atifile.py` | Extracts "ATI Driver Update" from a Mac OS 9 image or archive; `atifile.py` is the search the wrapper also uses. |
+| `mdd_patcher.py` | The code of the single-file `rhapsody-mdd-patcher` (also runs as `python3 installer/mdd_patcher.py`). |
 | `os9_slipstream.py` | Replaces the CD's Mac OS System Folder (also usable on its own; `--help`). |
 | `macvol.py`, `hfswrite.py`, `udif.py` | HFS/HFS+ reader, classic HFS writer and `.dmg` expander (standard library only). |
 | `rhap_inst_partition.py` | Linux alternative to the Mac OS installer app: marks a partition `Apple_Rhapsody_Inst`. |

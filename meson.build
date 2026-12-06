@@ -10,7 +10,7 @@
 # -Dcommon:bootx_source=<image or device> or BOOTX_SOURCE (see common/README.md);
 # a binary built that way must not be published.
 project('rhapsody-patcher-mdd-linux', 'c',
-  version : '0.8',
+  version : '0.9',
   meson_version : '>= 1.1.0',
   default_options : [
     'buildtype=plain',
