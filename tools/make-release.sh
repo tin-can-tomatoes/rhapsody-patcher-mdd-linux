@@ -34,12 +34,12 @@ trap 'rm -rf "$STAGE"' EXIT
 D=$STAGE/$NAME
 mkdir -p "$D/bin" "$D/installer" "$D/src" "$D/common/src" "$D/common/tools"
 cp "$TOOL" "$D/bin/rhap-mdd-patch"
-cp README.md "$D/"
+cp README.md LICENSE "$D/"
 cp installer/*.py installer/README.md "$D/installer/"
 cp src/rhap-mdd-patch.c "$D/src/"
 cp common/src/*.c common/src/*.h common/src/*.fs "$D/common/src/"
 cp common/tools/gen-bootx-data.py "$D/common/tools/"
-cp common/README.md "$D/common/"
+cp common/README.md common/LICENSE "$D/common/"
 find "$D" -type d -exec chmod 755 {} +
 find "$D" -type f -exec chmod 644 {} +
 chmod 755 "$D/bin/rhap-mdd-patch" "$D/installer/make-mdd-installer.py" "$D/installer/get-ati-driver-update.py" \

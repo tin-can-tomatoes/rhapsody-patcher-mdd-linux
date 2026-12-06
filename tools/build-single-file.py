@@ -24,6 +24,8 @@ def members(binary):
         if f.endswith('.py'):
             yield f, os.path.join(inst, f), 0o644
     yield 'tree/bin/rhap-mdd-patch', binary, 0o755
+    yield 'LICENSE', os.path.join(REPO, 'LICENSE'), 0o644
+    yield 'tree/common/LICENSE', os.path.join(REPO, 'common', 'LICENSE'), 0o644
     yield 'tree/src/rhap-mdd-patch.c', os.path.join(REPO, 'src', 'rhap-mdd-patch.c'), 0o644
     csrc = os.path.join(REPO, 'common', 'src')
     for f in sorted(os.listdir(csrc)):
