@@ -150,7 +150,8 @@ driver it installs.
   `ftag` resource hold no checksum), and the modification date was not changed. This was read
   from the file's structure; how Mac OS 9 picks up the driver was not traced in its code.
 - `--no-os9-rage-timing` skips the step. The output is then byte-identical to that of 0.9.
-- The timing itself cannot be exercised in QEMU (no Rage 128 there).
+- The timing itself cannot be exercised in QEMU (no Rage 128 there), and the 0.10 image has
+  not been run on real hardware, so the step is untested on a real Rage 128.
 
 ## The System Folder on the disc
 
@@ -207,12 +208,17 @@ are not added.
    the disc's Rhapsody side, and restarts. If it reports an NVRAM error (it does under QEMU),
    start the disc's Rhapsody side from Open Firmware by hand. The Rhapsody installer then runs on
    its own, followed by the package installer after the first restart.
+6. At "Erasing Mac OS X Server Volume" the progress bar stays still. This is expected: the
+   disc's installer script (`rc.cdrom`) sets the bar to 1 % for that message and then runs one
+   command that erases the target (`disk -i`) and gives no progress; the loop that would advance
+   the bar is commented out. Leave it running. How long the erase takes on a large volume has
+   not been measured (on the owner's 111 GB SSD it finished, but its duration was not noted).
 
 The alternative without Mac OS is `rhap_inst_partition.py`. It marks the target partition
 from Linux exactly as the app does: `Apple_Rhapsody_Inst`, name `0x000001FF 0x0008 0x00`.
 It needs the disk attached to a Linux machine.
 
-## What was tested (QEMU 8.2 only; nothing here has run on an MDD)
+## What was tested (QEMU 8.2; one run on an MDD with the 0.9 image, see "On real hardware")
 
 - **Determinism:** two runs on the inputs below gave byte-identical outputs and identical
   backup files. The inputs were unchanged afterwards (MD5 checked). Supplying the same ATI
@@ -262,15 +268,37 @@ It needs the disk attached to a Linux machine.
   - unusable `--patch-tool`;
   - no C compiler.
 
+## On real hardware
+
+The owner built the image with 0.9 from the tested inputs (output MD5
+`efa97c90084cc4f40d844c593eee1b6d`) and ran it on their MDD: one CPU, a PCI Rage 128 card, a
+1920x1080 monitor and a 111 GB SSD as the target. Parameter RAM was not reset beforehand. These
+are the owner's reports; no log or photograph was examined.
+
+- **Mac OS side:** the disc's Mac OS 9.2.2 worked; the SSD was partitioned and formatted from
+  it to its full size; "Install Mac OS X Server" ran without any problem and did not report an
+  NVRAM error.
+- **Rhapsody installer:** the machine restarted into it, and it came up at 1920x1080. At
+  "Erasing Mac OS X Server Volume" the progress bar did not move (expected, see step 6 above);
+  the volume was then formatted and the packages installed. The erase's duration was not noted.
+- **Installed system:** after the packages it started from the SSD with no separate patching
+  step, as earlier runs with a separately patched disk image had. Whether the one-time restart
+  on the first boot happened was not observed. A resolution chosen in Monitors was still in
+  effect after a restart. The network worked (a download with `wget`), and the PPCSnapper
+  sound driver's package was installed through the graphical Installer, with sound working
+  after a restart.
+- **Mac OS 9 "ATI Driver Update":** the owner pointed out that the 0.9 image leaves it with
+  ATI's own 1920x1080 timing, a possible nuisance when the disc is started with only a Rage 128
+  card attached to a 1920x1080 monitor. 0.10's timing step (see "Mac OS 9 1920x1080 timing")
+  addresses this; it has not been run on real hardware.
+
 **Not tested on real hardware:**
 
-- an MDD's Open Firmware booting partition 8 and the trimmed System Folder reaching the
-  Finder on MDD hardware;
-- Drive Setup 2.1 on the MDD's ATA buses;
-- the installer app's NVRAM step on real hardware;
-- the CD's Rhapsody installer kernel running on the MDD (that relies on the patched BootX
-  and kernel, plus the Open Firmware set-up used to start Rhapsody on the MDD);
-- the Rage 128 driver on a real Rage 128 card after a fresh install.
+- the 0.10 image, including the Mac OS 9 timing on a real Rage 128 card;
+- `rhap_inst_partition.py` marking the target partition of a real disk from Linux;
+- how the disc was started in the run above (holding C or from Open Firmware) was not
+  reported, nor how long any step took, nor whether the Setup Assistant was seen;
+- other MDD configurations (for example two CPUs, or another graphics card on its own).
 
 ## Tested inputs and output
 

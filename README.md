@@ -171,8 +171,10 @@ image keeps its size. `bootx` patches the BootX the CD itself boots from;
 `booterimg` patches the BootX inside the booter image the installer copies to
 the new disk; and the installer copies the CD's own `/mach_kernel`. A disk
 installed from a disc patched this way should therefore start out with the
-patched BootX and kernel; this was read from the installer's scripts and then
-seen in an emulated installation (see below). `rage` can be applied to the CD
+patched BootX and kernel; this was read from the installer's scripts, then
+seen in an emulated installation, and then reported by the owner from an
+installation on their MDD with the 0.9 image (see "On real hardware" below).
+`rage` can be applied to the CD
 too (it carries Apple's original `ATYRage_ndrv`, which the installer also
 copies). Quick start 2 does all of this and more in one step.
 
@@ -287,11 +289,16 @@ v3) gave f80283e935a908a843b47a3fa76eb91f; compared byte for byte, the two
 outputs differ only in four 2048-byte sectors: the boot loader header of the
 disc's own BootX and that of the booter image it installs.
 The QEMU installation described below was made with the 0.7 output (header
-v3); the 0.8 output has been built and checked by the script, not installed.
+v3); the 0.8 output has been built and checked by the script, not installed in
+QEMU. The same image (MD5 efa97c90084cc4f40d844c593eee1b6d), built with 0.9,
+is the one the owner installed from on their MDD (see "On real hardware").
 
 ## What was tested
 
-Everything in this repository has been tested on Linux and in QEMU only.
+Everything in this repository has been tested on Linux and in QEMU. In
+addition, a disc built with 0.9 has been run once on the owner's MDD, and an
+image patched with the Linux tool has been written to the MDD's disk and run;
+both are described separately under "On real hardware".
 
 - `rhap-mdd-patch`: against image files: an image of a disk with an
   installed 1.2v3 system (status, apply and undo of every patch, back to the
@@ -351,16 +358,62 @@ Everything in this repository has been tested on Linux and in QEMU only.
   start-up icon shown, and the Finder appeared. QEMU has no Rage 128, so the
   timing itself was not exercised.
 
+## On real hardware
+
+The owner built the installer image with 0.9 from the tested inputs (output
+MD5 efa97c90084cc4f40d844c593eee1b6d, the 0.8 and 0.9 image in the table
+above) and ran it on their MDD: one CPU, a PCI Rage 128 card, a 1920x1080
+monitor, and a 111 GB SSD as the target disk. Parameter RAM was not reset
+beforehand. These are the owner's reports; no log or photograph of the run
+was examined.
+
+- The disc's Mac OS 9.2.2 part worked: the SSD was partitioned and formatted
+  from it, to the SSD's full size, and "Install Mac OS X Server" ran without
+  any problem. It did not report an NVRAM error.
+- The machine then restarted into the disc's Rhapsody installer, which came
+  up at 1920x1080.
+- During "Erasing Mac OS X Server Volume" the progress bar did not move; the
+  volume was then formatted and the packages installed. How long the erase
+  took was not measured. A still bar during this step is what the disc's
+  installer script leads one to expect (read from `rc.cdrom`, not traced
+  further): that message sets the bar to 1 % and then runs one blocking
+  command (`disk -i` on the target); the loop that would advance the bar is
+  commented out.
+- After the packages, the freshly installed system started from the SSD with
+  no separate patching step, as earlier runs with a separately patched disk
+  image had. Whether Rhapsody's one-time restart on the first boot happened
+  (`0200_Tune`, see "Releases") was not observed. A resolution chosen in
+  Monitors was still in effect after a restart.
+- On that installation the network worked (a download with `wget`), and the
+  PPCSnapper sound driver's Installer package (rhapsody-drivers-mdd) was
+  installed through the graphical Installer; sound worked after a restart.
+- The owner pointed out that the 0.9 image leaves the Mac OS 9 "ATI Driver
+  Update" on the disc with ATI's own 1920x1080 timing, which could be a
+  nuisance for someone who starts the disc with only a Rage 128 card attached
+  to a 1920x1080 monitor. 0.10 adds the Mac OS 9 timing step for this (see
+  Quick start 2); the 0.10 image has not been run on real hardware.
+
+Separately, the owner reports that they patched a raw image of an installed
+system with the Linux tool, wrote that image to the SSD with `dd`, and the
+MDD ran from it. The tool version and which patches were applied were not
+stated.
+
 ## Not tested on real hardware
 
-- `rhap-mdd-patch` writing to a physical disk;
-- an MDD's Open Firmware starting the disc's Mac OS partition, and the
-  trimmed System Folder reaching the Finder on an MDD;
-- Drive Setup 2.1 on the MDD's ATA buses;
-- the installer app's NVRAM step on real hardware;
-- the CD's Rhapsody installer running on the MDD;
-- the Rage 128 driver on a real Rage 128 card after a fresh install (QEMU has
-  no Rage 128).
+- `rhap-mdd-patch`, or `rhapsody-mdd-patcher disk`, run directly against a
+  block device: it has been run only against image files. The patch logic
+  is the same for both; what differs is only how the target is opened and
+  its size found, plus the mounted/swap refusal of `rhapsody-mdd-patcher
+  disk`;
+- `installer/rhap_inst_partition.py` (`rhapsody-mdd-patcher mark-target`)
+  marking the target partition of a real disk from Linux;
+- the 0.10 installer image, and so its Mac OS 9 timing step on a real Rage 128
+  card;
+- how the disc was started in the run above (holding C or from Open
+  Firmware) was not reported, nor how long any step took, nor whether the
+  installed system's Setup Assistant was seen;
+- other MDD configurations than the one above (for example two CPUs, or
+  another graphics card on its own).
 
 What the patches themselves have been confirmed to do on the owner's MDD,
 applied with the Mac OS 9 app, is listed in the rhapsody-patcher-mdd-macos9
